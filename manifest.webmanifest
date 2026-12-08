@@ -3,6 +3,7 @@
   "short_name": "MiraWrite",
   "description": "Schreib-App für Romane: Binder, Editor, Korkwand, Gliederung, Figuren & Orte, Snapshots, Ziele und Export nach Word.",
   "lang": "de",
+  "id": "./index.html",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

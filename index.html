@@ -583,7 +583,7 @@ function toTxt(bl){return bl.map(b=>b.k==='sep'?'* * *':b.k==='li'?'• '+plain(
 function toHtml(bl){const p=proj();const tag={title:'h1',sub:'p class="sub"',h1:'h2',h2:'h3',h3:'h4',h4:'h5',q:'blockquote',li:'p class="li"',sep:'p class="sep"',p:'p'};
  return '<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(p.title)+'</title><style>body{font:12pt/1.6 Georgia,serif;max-width:38em;margin:3em auto;padding:0 1em;color:#111}h1{text-align:center;font-size:2em;margin-top:30vh}.sub{text-align:center;font-style:italic;page-break-after:always}h2{page-break-before:always;text-align:center;margin:3em 0 1.5em}p{margin:0}p+p{text-indent:1.5em}.sep{text-align:center;margin:1em 0;text-indent:0}blockquote{margin:1em 2em;font-style:italic}</style></head><body>'+
  bl.map(b=>{const tg=tag[b.k];const inner=b.k==='sep'?'* * *':b.r.map(x=>{let t=esc(x.t).replace(/\n/g,'<br>');if(x.b)t='<b>'+t+'</b>';if(x.i)t='<i>'+t+'</i>';if(x.u)t='<u>'+t+'</u>';return t}).join('');return '<'+tg+'>'+inner+'</'+tg.split(' ')[0]+'>'}).join('\n')+'</body></html>'}
-function loadZip(){return window.JSZip?Promise.resolve(window.JSZip):new Promise((res,rej)=>{const s=document.createElement('script');s.src=NATIVE?'jszip.min.js':'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';s.onload=()=>res(window.JSZip);s.onerror=()=>rej(new Error('JSZip konnte nicht geladen werden'));document.head.appendChild(s)})}
+function loadZip(){return window.JSZip?Promise.resolve(window.JSZip):new Promise((res,rej)=>{const s=document.createElement('script');s.src='./jszip.min.js';s.onload=()=>res(window.JSZip);s.onerror=()=>rej(new Error('JSZip konnte nicht geladen werden'));document.head.appendChild(s)})}
 async function toDocx(bl){const Z=await loadZip();const x=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
  const sty={title:'Title',sub:'Subtitle',h1:'Heading1',h2:'Heading2',h3:'Heading3',h4:'Heading3',q:'Quote',li:'ListPara',sep:'Sep',p:'Normal'};let first=true;
  const body=bl.map((b,ix)=>{let st=sty[b.k];if(b.k==='p'&&first)st='FirstPara';first=b.k!=='p';
@@ -607,6 +607,18 @@ async function toDocx(bl){const Z=await loadZip();const x=s=>String(s).replace(/
 const safeName=s=>String(s).replace(/[^\p{L}\p{N} ._-]/gu,'').trim()||'Manuskript';
 async function save(filename,data,fallbackText){
  if(NATIVE){if(data instanceof Blob){const b64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=()=>rej(r.error);r.readAsDataURL(data)});nat({op:'export',filename,b64})}else nat({op:'export',filename,text:String(data)});return}
+ if(!window.claude){
+  const type={docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',md:'text/markdown;charset=utf-8',txt:'text/plain;charset=utf-8',html:'text/html;charset=utf-8',json:'application/json'}[filename.split('.').pop()];
+  const url=URL.createObjectURL(new Blob([data],{type}));
+  const link=document.createElement('a');
+  link.href=url;
+  link.download=filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+  return;
+ }
  let dl=null;try{dl=await window.claude?.use('downloads')}catch(e){}
  if(dl){try{await dl.save({filename,data});toast('Gespeichert: '+filename);return}catch(e){if(e&&e.code==='declined')return;if(e&&e.code!=='unavailable'&&e.code!=='host_unavailable'){toast('Speichern ging nicht: '+(e.message||e.code));}}}
  if(fallbackText!=null){const ov=modal('<h3>'+esc(filename)+'</h3><p class="hint">Download ist hier nicht verfügbar – kopier den Inhalt stattdessen.</p><textarea class="inp" rows="12" readonly></textarea><div class="acts"><button class="btn line" data-x>Schließen</button><button class="btn pri" data-c>Kopieren</button></div>',true);
@@ -670,15 +682,16 @@ applyNarrow();
 if(mqNarrow.addEventListener)mqNarrow.addEventListener('change',applyNarrow);else mqNarrow.addListener(applyNarrow);
 document.querySelector('.main').addEventListener('pointerdown',e=>{if(narrow()&&e.target.closest('#center')){document.body.classList.add('nol','nor')}});
 
+if(!NATIVE&&window.isSecureContext&&'serviceWorker'in navigator&&location.protocol!=='file:'){
+ navigator.serviceWorker.register('./sw.js').catch(error=>console.warn('Offline-Modus konnte nicht eingerichtet werden:',error));
+}
+
 (async()=>{S=await loadLocal()||{};
  const hasLocal=Object.values(S).some(i=>live(i)&&i.kind==='project');
  if(hasLocal)boot2();else $('#center').innerHTML='<div class="scroll"><div class="welcome"><h2>MiraWrite</h2><p class="hint">Lade deine Projekte …</p></div></div>';
  showSync();
  const t=setTimeout(()=>{if(!hasLocal&&!proj())boot2()},10000);
  await connectCloud();clearTimeout(t);if(!proj())boot2();
-if(!NATIVE&&'serviceWorker'in navigator&&location.protocol!=='file:'){
- navigator.serviceWorker.register('./sw.js').catch(()=>{});
-}
 })();
 }
 </script>

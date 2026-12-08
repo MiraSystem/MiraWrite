@@ -1,6 +1,8 @@
-const CACHE_NAME = 'mirawrite-v1';
+const CACHE_PREFIX = `mirawrite:${self.registration.scope}:`;
+const CACHE_NAME = `${CACHE_PREFIX}2`;
+const APP_ROOT = self.registration.scope;
+const APP_PAGE = new URL('index.html', APP_ROOT).href;
 const ASSETS = [
-  './',
   './index.html',
   './manifest.webmanifest',
   './jszip.min.js',
@@ -16,18 +18,21 @@ const ASSETS = [
   './fonts/literata-latin-400-italic.woff2',
   './fonts/literata-latin-600-normal.woff2',
   './fonts/literata-latin-600-italic.woff2'
-];
+].map(path => new URL(path, APP_ROOT).href);
 
 self.addEventListener('install', event => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then(cache => cache.addAll(ASSETS)).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME)
+      .then(cache => cache.addAll(ASSETS.map(url => new Request(url, { cache: 'reload' }))))
+      .then(() => self.skipWaiting())
   );
 });
 
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys().then(keys =>
-      Promise.all(keys.filter(k => k !== CACHE_NAME).map(k => caches.delete(k)))
+      Promise.all(keys.filter(key => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+        .map(key => caches.delete(key)))
     ).then(() => self.clients.claim())
   );
 });
@@ -35,18 +40,12 @@ self.addEventListener('activate', event => {
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
-  if (url.origin !== self.location.origin) return;
+  url.search = '';
+  const isAppPage = event.request.mode === 'navigate' && (url.href === APP_ROOT || url.href === APP_PAGE);
+  const asset = isAppPage ? APP_PAGE : event.request.url;
+  if (!ASSETS.includes(asset)) return;
 
-  event.respondWith(
-    caches.match(event.request).then(cached => {
-      if (cached) return cached;
-      return fetch(event.request).then(response => {
-        if (response && response.status === 200) {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy));
-        }
-        return response;
-      });
-    })
-  );
+  event.respondWith(caches.open(CACHE_NAME)
+    .then(cache => cache.match(asset))
+    .then(cached => cached || fetch(event.request)));
 });
