@@ -1,0 +1,26 @@
+{
+  "name": "MiraWrite",
+  "short_name": "MiraWrite",
+  "description": "Schreib-App für Romane: Binder, Editor, Korkwand, Gliederung, Figuren & Orte, Snapshots, Ziele und Export nach Word.",
+  "lang": "de",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#e9ecea",
+  "theme_color": "#e9ecea",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
