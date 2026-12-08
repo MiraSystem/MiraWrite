@@ -6,30 +6,30 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="MiraWrite">
-<meta name="theme-color" content="#e9ecea">
+<meta name="theme-color" content="#39215b" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#29193b" media="(prefers-color-scheme: dark)">
 <title>MiraWrite</title>
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
-<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/mirawrite-180.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/mirawrite-192.png">
 <meta name="claude:search" content="MiraWrite is a novel-writing app for the iPad in the style of Scrivener. You organise chapters and scenes in a binder, write in a distraction-free editor, plan on a corkboard and in an outliner, keep character and place profiles, take snapshots of scenes and track word goals. Manuscripts export to Word, Markdown, text or HTML.">
 <link rel="stylesheet" href="fonts/fonts.css">
 <style>
-/* VOICE: ruhig, werkzeughaft, wie ein gutes Notizbuch – Text steht im Mittelpunkt
-   IDEA: der Schreibtisch eines Autors – Binder links, Manuskriptseite mittig, Karteikarten
-   PICTURE: die weiße Manuskriptseite selbst, groß und hell auf grau-grünem Tisch
-   COLOUR+TYPE: Tisch #e9ecea, Papier weiß, Füllertinte-Blau #2b59c3; Literata für Text, Figtree für UI
-   LAYOUT: drei Spalten (Binder | Seite | Inspektor), unter 900px schweben die Seitenleisten */
 :root{color-scheme:light dark;
---bg:#e9ecea;--panel:#f6f7f6;--paper:#ffffff;
---ink:#1d2321;--mute:#66706c;--line:#d5dad7;
---acc:#2b59c3;--accbg:#e3eafb;--sel:#dfe6f7;--accfg:#ffffff;
---warn:#b3261e;--shadow:0 1px 2px #0001;
+--bg:#eee8f5;--panel:#f7f1fc;--paper:#fffaf3;--desk:#f6e5e5;
+--ink:#2c2234;--mute:#65576f;--line:#ded1e8;
+--acc:#64379d;--accbg:#eadcf8;--sel:#efe3f8;--accfg:#fff;
+--top:#39215b;--top-edge:#623462;--top-text:#fff5ff;--top-muted:#e4d3ef;
+--peach:#ffbf9e;--coral:#a13c58;--card-line:#e4ae99;
+--warn:#b3261e;--shadow:0 8px 26px #331e4514,0 1px 3px #331e4517;
 --mark:#ffe58a;--add:#dff3e3;--del:#fbe1df;
 --serif:"Literata",Georgia,"Times New Roman",serif;--sans:"Figtree",-apple-system,system-ui,sans-serif}
 @media (prefers-color-scheme:dark){:root{
---bg:#121416;--panel:#191c1f;--paper:#1e2226;
---ink:#e6e9ea;--mute:#9aa3a8;--line:#2c3237;
---acc:#8fb0ff;--accbg:#22304f;--sel:#263552;--accfg:#0d1426;
+--bg:#21192c;--panel:#2a2036;--paper:#2a232c;--desk:#302230;
+--ink:#f4eaf5;--mute:#c2b1ca;--line:#44354e;
+--acc:#d7b4ff;--accbg:#423154;--sel:#3b2b4a;--accfg:#241330;
+--top:#29193b;--top-edge:#472747;--top-text:#fff5ff;--top-muted:#e4d3ef;
+--peach:#ffbf9e;--coral:#ffb6b1;--card-line:#956173;
 --warn:#ff8a80;--shadow:0 8px 24px #0006;
 --mark:#6b5500;--add:#173a22;--del:#46201d;
 }}
@@ -38,6 +38,7 @@ html,body{height:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--sans);overflow:hidden;-webkit-text-size-adjust:100%}
 button,select,input,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
+input{accent-color:var(--acc)}
 :focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
@@ -45,7 +46,7 @@ button{cursor:pointer}
 <body>
 <style>
 #app{display:grid;grid-template-rows:auto 1fr auto;height:100vh;height:100dvh;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
-.top{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--panel);flex-wrap:wrap}
+.top{--warn:#ffb6b1;display:flex;align-items:center;gap:6px;padding:8px 12px;border-bottom:1px solid var(--top-edge);background:linear-gradient(112deg,var(--top),var(--top-edge));color:var(--top-text);flex-wrap:wrap}
 .btn{border:1px solid transparent;background:none;border-radius:9px;min-height:40px;min-width:40px;padding:0 10px;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-weight:500}
 .btn:hover{background:var(--sel)}
 .btn.on{background:var(--accbg);color:var(--acc)}
@@ -53,11 +54,16 @@ button{cursor:pointer}
 .btn.line{border-color:var(--line)}
 .btn.danger{color:var(--warn)}
 .btn svg{width:20px;height:20px;flex:none}
+.top .btn:hover{background:#fff2}
+.top .btn:focus-visible{outline-color:var(--peach)}
 .proj{font-weight:700;font-size:16px;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.tabs{display:flex;gap:2px;background:var(--bg);border-radius:11px;padding:3px;margin:0 auto}
-.tabs .btn{min-height:36px;font-size:14px}
+.proj::before{content:"";flex:none;width:26px;height:26px;border-radius:7px;background:url("icons/mirawrite-192.png") center/cover}
+.tabs{display:flex;gap:2px;background:#1a102a55;border:1px solid #fff2;border-radius:13px;padding:3px;margin:0 auto}
+.tabs .btn{flex:none;min-height:38px;font-size:14px;white-space:nowrap;color:var(--top-muted)}
+.tabs .btn.on,.tabs .btn.on:hover{background:var(--peach);color:#3b203b}
+.tabs .btn:not(.on) svg{color:#ecd3ff}
 .sp{flex:1}
-.sync{font-size:12px;color:var(--mute);white-space:nowrap}
+.sync{font-size:12px;color:var(--top-muted);white-space:nowrap;margin-left:auto}
 .main{display:grid;grid-template-columns:var(--lw,260px) minmax(0,1fr) var(--rw,290px);min-height:0;position:relative}
 .side{background:var(--panel);overflow:auto;-webkit-overflow-scrolling:touch;min-height:0}
 #binder{border-right:1px solid var(--line)}
@@ -68,12 +74,26 @@ body.nor .main{--rw:0px}body.nor #insp{display:none}
  .main{grid-template-columns:minmax(0,1fr)}
  #binder,#insp{position:absolute;top:0;bottom:0;width:min(320px,88vw);z-index:20;box-shadow:var(--shadow)}
  #binder{left:0}#insp{right:0}
- .tabs .lbl{display:none}
+}
+@media(max-width:1060px){
+ .tabs{order:1;width:100%;margin:0;overflow-x:auto}
+ .tabs .btn{flex:1 0 auto;min-height:44px}
+}
+@media(min-width:1061px) and (max-width:1160px){
+ .top{column-gap:4px;padding-inline:8px}
+ .tabs .btn{padding-inline:7px;gap:4px}
+ .proj{max-width:176px}
+}
+@media(max-width:500px){
+ .top{gap:4px;padding-inline:8px}
+ .top>.btn{padding-inline:6px}
+ .top .sync{white-space:normal;max-width:14ch;line-height:1.2}
+ .proj{max-width:35vw}
 }
 .foot{display:flex;gap:14px;align-items:center;padding:6px 14px calc(6px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--panel);font-size:13px;color:var(--mute);white-space:nowrap;overflow-x:auto}
 .foot b{color:var(--ink);font-weight:600}
 .meter{width:90px;height:6px;border-radius:3px;background:var(--line);overflow:hidden;flex:none}
-.meter i{display:block;height:100%;background:var(--acc)}
+.meter i{display:block;height:100%;background:var(--coral)}
 </style>
 <div id="app">
  <header class="top">
@@ -105,7 +125,7 @@ body.nor .main{--rw:0px}body.nor #insp{display:none}
 .bhd .btn{min-height:32px;min-width:32px;padding:0 6px}
 .row{display:flex;align-items:center;gap:6px;min-height:40px;padding:0 8px;border-radius:8px;cursor:pointer;user-select:none;-webkit-user-select:none}
 .row:hover{background:var(--sel)}
-.row.cur{background:var(--accbg);color:var(--acc)}
+.row.cur{background:var(--accbg);color:var(--acc);box-shadow:inset 3px 0 var(--acc)}
 .row .tw{width:22px;height:22px;display:grid;place-items:center;flex:none;border:0;background:none;padding:0;color:var(--mute)}
 .row .ic{width:18px;height:18px;flex:none;color:var(--mute)}
 .row.cur .ic{color:var(--acc)}
@@ -125,8 +145,9 @@ body.nor .main{--rw:0px}body.nor #insp{display:none}
 .tb .btn{min-height:38px;min-width:38px;padding:0 8px;font-weight:600}
 .tb .sep{width:1px;height:24px;background:var(--line);margin:0 4px;flex:none}
 .scroll{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;min-height:0}
-.page{background:var(--paper);max-width:var(--pw,760px);margin:24px auto 40px;padding:clamp(24px,6vw,72px) clamp(20px,7vw,88px);border-radius:4px;box-shadow:var(--shadow);min-height:70vh}
-.page h1.st{font:600 26px/1.2 var(--serif);margin:0 0 24px;border:0;outline:0}
+#center{background:linear-gradient(145deg,var(--desk),var(--bg) 70%)}
+.page{background:var(--paper);width:min(calc(100% - 24px),var(--pw,760px));margin:24px auto 40px;padding:clamp(24px,6vw,72px) clamp(18px,5vw,64px);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);min-height:70vh}
+.page h1.st{font:600 26px/1.2 var(--serif);margin:0 0 24px;border:0;outline:0;color:var(--acc)}
 #ed{font-family:var(--edf,var(--serif));font-size:var(--fs,19px);line-height:1.7;outline:0;min-height:50vh;caret-color:var(--acc);-webkit-user-modify:read-write}
 #ed p{margin:0 0 .2em;text-indent:0}
 #ed.indent p+p{text-indent:1.5em}
@@ -149,7 +170,7 @@ body.focus #exitFocus{display:inline-flex}
 
 <style>
 .cork{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px;padding:20px}
-.card{background:var(--paper);border-radius:6px;box-shadow:var(--shadow);display:flex;flex-direction:column;min-height:180px;border-top:5px solid var(--lc,transparent)}
+.card{background:var(--paper);border-radius:10px;box-shadow:var(--shadow);display:flex;flex-direction:column;min-height:180px;border-top:5px solid var(--lc,var(--card-line))}
 .card h3{margin:0;padding:10px 12px 4px;font:600 16px/1.3 var(--serif);cursor:pointer}
 .card h3:hover{color:var(--acc)}
 .card textarea{flex:1;border:0;background:none;resize:none;padding:4px 12px;font:14px/1.5 var(--serif);color:var(--ink);min-height:90px}
@@ -210,7 +231,8 @@ mark{background:var(--mark);color:inherit;border-radius:2px}
 .diff .add{background:var(--add)}.diff .del{background:var(--del);text-decoration:line-through}
 .plist .row{min-height:48px}
 .toast{position:fixed;left:50%;bottom:calc(60px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;z-index:60;font-size:14px;box-shadow:var(--shadow)}
-.welcome{max-width:560px;margin:10vh auto;padding:24px;text-align:center}
+.welcome{max-width:560px;margin:clamp(24px,8vh,80px) auto;padding:24px;text-align:center}
+.welcome::before{content:"";display:block;width:88px;height:88px;margin:0 auto 18px;border-radius:22px;background:url("icons/mirawrite-192.png") center/cover;box-shadow:var(--shadow)}
 .welcome h2{font:600 34px/1.1 var(--serif);margin:0 0 10px}
 .welcome .btn{margin:6px}
 </style>

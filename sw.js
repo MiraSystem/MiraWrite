@@ -1,14 +1,14 @@
 const CACHE_PREFIX = `mirawrite:${self.registration.scope}:`;
-const CACHE_NAME = `${CACHE_PREFIX}2`;
+const CACHE_NAME = `${CACHE_PREFIX}3`;
 const APP_ROOT = self.registration.scope;
 const APP_PAGE = new URL('index.html', APP_ROOT).href;
 const ASSETS = [
   './index.html',
   './manifest.webmanifest',
   './jszip.min.js',
-  './icons/apple-touch-icon.png',
-  './icons/icon-192.png',
-  './icons/icon-512.png',
+  './icons/mirawrite-180.png',
+  './icons/mirawrite-192.png',
+  './icons/mirawrite-512.png',
   './fonts/fonts.css',
   './fonts/figtree-latin-400-normal.woff2',
   './fonts/figtree-latin-500-normal.woff2',
