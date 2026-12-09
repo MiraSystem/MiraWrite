@@ -4,7 +4,7 @@ MiraWrite ist eine Schreib-App für Romane mit Binder, Editor, Korkwand, Glieder
 
 ## Auf dem iPad installieren
 
-1. [MiraWrite in Safari öffnen](https://olgunbeyaz.github.io/MiraWrite/).
+1. [MiraWrite in Safari öffnen](https://mirasystem.github.io/MiraWrite/).
 2. **Teilen → Zum Home-Bildschirm** wählen.
 3. Falls angeboten, **Als Web-App öffnen** aktivieren und auf **Hinzufügen** tippen.
 4. MiraWrite über das Symbol auf dem Home-Bildschirm zunächst einmal mit Internetverbindung starten. Danach funktioniert die App auch offline.
