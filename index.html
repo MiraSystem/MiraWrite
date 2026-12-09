@@ -6,6 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="MiraWrite">
+<meta name="author" content="Kemal Akçocuk">
 <meta name="theme-color" content="#39215b" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#29193b" media="(prefers-color-scheme: dark)">
 <title>MiraWrite</title>
@@ -352,28 +353,32 @@ function confirmD(title,text,ok='Löschen'){return new Promise(res=>{const ov=mo
 function toast(t){const d=document.createElement('div');d.className='toast';d.textContent=t;document.body.appendChild(d);setTimeout(()=>d.remove(),2600)}
 
 /* ---------- projects ---------- */
-function newProject(title,sample){
+function newProject(title){
  const pid=uid();touch({id:pid,kind:'project',title,author:'',goal:80000,daily:1000,deadline:'',created:Date.now()});
  P.pid=pid;
  const mk=(o)=>{const it={id:uid(),pid,order:Date.now()+Math.random(),status:'idee',label:'',synopsis:'',notes:'',html:'<p><br></p>',words:0,inc:true,...o};touch(it);return it};
  const ch=mk({kind:'folder',parent:'ms',title:'Kapitel 1',order:1});
  const sc=mk({kind:'scene',parent:ch.id,title:'Szene 1',order:1});
- if(sample){
-  sc.synopsis='Mara findet im Nachlass ihrer Großmutter einen Brief, der nie abgeschickt wurde.';sc.status='entwurf';
-  sc.html='<p>Der Karton roch nach Lavendel und Staub. Mara hob den Deckel an und sah als Erstes die Handschrift – schräg, eilig, unverkennbar.</p><p>„An Johann“, stand auf dem Umschlag. Keine Briefmarke. Kein Stempel.</p>';
-  sc.words=words(htmlText(sc.html));touch(sc);
-  mk({kind:'scene',parent:ch.id,title:'Szene 2',order:2,synopsis:'Mara fährt in das Dorf, in dem Johann gelebt haben soll.'});
-  touch({id:uid(),pid,kind:'char',title:'Mara Lindqvist',fields:{role:'Hauptfigur',look:'Anfang dreißig, kurze dunkle Haare',goal:'Herausfinden, wer Johann war',conflict:'Hat Angst, das Bild ihrer Großmutter zu zerstören',desc:'',notes:''}});
-  touch({id:uid(),pid,kind:'place',title:'Haus der Großmutter',fields:{role:'Schauplatz',desc:'Altes Fachwerkhaus am Stadtrand, voller Kartons',look:'',goal:'',conflict:'',notes:''}});
- }
  mk({kind:'note',parent:'notes',title:'Ideen',html:'<p><br></p>'});
  P.sel=sc.id;P.view='write';savePrefs();boot2();
 }
+async function importBackupFile(f){
+ if(!f)return false;
+ try{
+  const d=JSON.parse(await f.text());
+  if(!d||!Array.isArray(d.items))throw new Error('Keine MiraWrite-Sicherung');
+  const map={};d.items.forEach(i=>map[i.id]=uid());const R=v=>map[v]||v;let np=null;
+  d.items.forEach(i=>{const c={...i,id:R(i.id),pid:R(i.pid),parent:i.parent?R(i.parent):i.parent,scene:i.scene?R(i.scene):i.scene};if(c.html)c.html=sanitize(c.html);if(c.kind==='project'){c.title=(c.title||'Projekt')+' (importiert)';np=c.id}if(c.kind==='stat')c.id='st_'+c.pid+'_'+c.date;touch(c)});
+  if(np){P.pid=np;P.sel=null;savePrefs()}
+  boot2();toast('Projekt geöffnet');return true;
+ }catch(err){toast('Öffnen fehlgeschlagen: '+err.message);return false}
+}
 async function projectMenu(){
  const ps=Object.values(S).filter(i=>live(i)&&i.kind==='project').sort((a,b)=>(b.updated||0)-(a.updated||0));
- const ov=modal('<h3>Projekte</h3><div class="plist">'+(ps.map(p=>'<div class="row'+(p.id===P.pid?' cur':'')+'" data-p="'+p.id+'"><span class="t">'+esc(p.title)+'</span><span class="n">'+fdate(p.updated||p.created)+'</span></div>').join('')||'<p class="empty">Noch keine Projekte.</p>')+
- '</div><div class="acts">'+(P.pid?'<button class="btn line" data-set>Projekt-Einstellungen</button>':'')+'<button class="btn pri" data-new>Neues Projekt</button></div>');
+ const ov=modal('<h3>Projekt öffnen</h3><div class="plist">'+(ps.map(p=>'<div class="row'+(p.id===P.pid?' cur':'')+'" data-p="'+p.id+'"><span class="t">'+esc(p.title)+'</span><span class="n">'+fdate(p.updated||p.created)+'</span></div>').join('')||'<p class="empty">Noch keine gespeicherten Projekte.</p>')+
+ '</div><div class="acts">'+(P.pid?'<button class="btn line" data-set>Projekt-Einstellungen</button>':'')+'<label class="btn line">Aus Datei (.json)<input type="file" id="poFile" class="vh" accept=".json,application/json"></label><button class="btn pri" data-new>Neues Projekt</button></div>');
  ov.querySelectorAll('[data-p]').forEach(r=>r.onclick=()=>{commitEditor();P.pid=r.dataset.p;P.sel=null;savePrefs();ov.remove();boot2()});
+ ov.querySelector('#poFile').onchange=async e=>{if(await importBackupFile(e.target.files[0]))ov.remove()};
  ov.querySelector('[data-new]').onclick=async()=>{ov.remove();const t=await ask('Titel des neuen Projekts','Mein Roman','Anlegen');if(t)newProject(t)};
  const s=ov.querySelector('[data-set]');if(s)s.onclick=()=>{ov.remove();projectSettings()};
 }
@@ -656,10 +661,7 @@ function exportDlg(){commitEditor();const p=proj();const sel=S[P.sel];const fold
   const bl=compile(ov.querySelector('#xs').value,opt);const f=b.dataset.f,n=safeName(p.title);
   try{if(f==='docx'){b.textContent='Erzeuge …';await save(n+'.docx',await toDocx(bl));b.textContent='Word (.docx)'}else if(f==='md'){const t=toMd(bl);await save(n+'.md',t,t)}else if(f==='txt'){const t=toTxt(bl);await save(n+'.txt',t,t)}else{const t=toHtml(bl);await save(n+'.html',t,t)}}catch(e){toast('Export fehlgeschlagen: '+e.message)}});
  ov.querySelector('[data-bk]').onclick=()=>{const data={app:'mirawrite',v:1,exported:Date.now(),items:Object.values(S).filter(i=>live(i)&&(i.pid===P.pid||i.id===P.pid))};const t=JSON.stringify(data);save(safeName(p.title)+' Sicherung '+ymd()+'.json',t,t)};
- ov.querySelector('#xi').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());if(!d||!Array.isArray(d.items))throw new Error('Keine MiraWrite-Sicherung');
-  const map={};d.items.forEach(i=>map[i.id]=uid());const R=v=>map[v]||v;let np=null;
-  d.items.forEach(i=>{const c={...i,id:R(i.id),pid:R(i.pid),parent:i.parent?R(i.parent):i.parent,scene:i.scene?R(i.scene):i.scene};if(c.html)c.html=sanitize(c.html);if(c.kind==='project'){c.title=(c.title||'Projekt')+' (importiert)';np=c.id}if(c.kind==='stat')c.id='st_'+c.pid+'_'+c.date;touch(c)});
-  ov.remove();if(np){P.pid=np;P.sel=null;savePrefs()}boot2();toast('Sicherung eingespielt')}catch(err){toast('Import fehlgeschlagen: '+err.message)}};
+ ov.querySelector('#xi').onchange=async e=>{if(await importBackupFile(e.target.files[0]))ov.remove()};
  ov.querySelector('#xtxt').onchange=async e=>{const fs=[...e.target.files];if(!fs.length)return;const fo={id:uid(),pid:P.pid,kind:'folder',parent:'ms',order:(kids('ms').slice(-1)[0]?.order||0)+1,title:'Importiert',html:'',words:0,status:'idee',label:'',synopsis:'',notes:'',inc:true};touch(fo);
   let o=1;for(const f of fs){const t=await f.text();const h=textToHtml(t.replace(/^#+\s*/gm,''));touch({id:uid(),pid:P.pid,kind:'scene',parent:fo.id,order:o++,title:f.name.replace(/\.(txt|md)$/i,''),html:h,words:words(t),status:'entwurf',label:'',synopsis:'',notes:'',inc:true})}
   ov.remove();P.sel=fo.id;P.view='cork';render();toast(fs.length+' Datei(en) importiert')};
@@ -682,13 +684,11 @@ function render(){
 const IS_STANDALONE=window.matchMedia('(display-mode: standalone)').matches||!!navigator.standalone;
 function welcome(){$('#bProj').textContent='MiraWrite';$('#binder').innerHTML='';$('#insp').innerHTML='';$('#foot').innerHTML='';
  const ps=Object.values(S).filter(i=>live(i)&&i.kind==='project');
- $('#center').innerHTML='<div class="scroll"><div class="welcome"><h2>MiraWrite</h2><p class="hint">Dein Schreibtisch für Romane: Kapitel und Szenen im Binder, Korkwand, Gliederung, Figuren, Snapshots und Export nach Word.</p><p><button class="btn pri" id="wNew">Neues Projekt</button><button class="btn line" id="wSample">Mit Beispiel starten</button>'+(ps.length?'<button class="btn line" id="wOpen">Projekt öffnen ('+ps.length+')</button>':'')+'</p>'+(NATIVE||IS_STANDALONE?'':'<p class="hint" style="font-size:13px">Tipp fürs iPad: In Safari öffnen → Teilen → „Zum Home-Bildschirm“.</p>')+'</div></div>';
- $('#wNew').onclick=async()=>{const t=await ask('Titel des Projekts','Mein Roman','Anlegen');if(t)newProject(t)};
- $('#wSample').onclick=()=>newProject('Der Brief an Johann',true);
- const o=$('#wOpen');if(o)o.onclick=projectMenu;}
+ $('#center').innerHTML='<div class="scroll"><div class="welcome"><h2>MiraWrite</h2><p class="hint">Dein Schreibtisch für Romane: Kapitel und Szenen im Binder, Korkwand, Gliederung, Figuren, Snapshots und Export nach Word.</p><p><button class="btn pri" id="wNew">Neues Projekt</button><button class="btn line" id="wOpen">Vorhandenes Projekt öffnen'+(ps.length?' ('+ps.length+')':'')+'</button></p>'+(NATIVE||IS_STANDALONE?'':'<p class="hint" style="font-size:13px">Tipp fürs iPad: In Safari öffnen → Teilen → „Zum Home-Bildschirm“.</p>')+'<p class="hint" style="font-size:12px;margin-top:24px">Creator: Kemal Akçocuk</p></div></div>';
+ $('#wNew').onclick=async()=>{const t=await ask('Titel des neuen Projekts','Mein Roman','Anlegen');if(t)newProject(t)};
+ $('#wOpen').onclick=projectMenu;}
 function boot2(){
  if(P.pid&&!live(S[P.pid]))P.pid=null;
- if(!P.pid){const ps=Object.values(S).filter(i=>live(i)&&i.kind==='project').sort((a,b)=>(b.updated||0)-(a.updated||0));if(ps[0])P.pid=ps[0].id}
  if(P.pid){if(sessionStart[P.pid]==null)sessionStart[P.pid]=totalWords();statDoc()}
  render()}
 $('#tabs').onclick=e=>{const b=e.target.closest('[data-v]');if(!b||!proj())return;commitEditor();P.view=b.dataset.v;render()};
@@ -709,11 +709,10 @@ if(!NATIVE&&window.isSecureContext&&'serviceWorker'in navigator&&location.protoc
 }
 
 (async()=>{S=await loadLocal()||{};
- const hasLocal=Object.values(S).some(i=>live(i)&&i.kind==='project');
- if(hasLocal)boot2();else $('#center').innerHTML='<div class="scroll"><div class="welcome"><h2>MiraWrite</h2><p class="hint">Lade deine Projekte …</p></div></div>';
+ P.pid=null;P.sel=null;
+ welcome();
  showSync();
- const t=setTimeout(()=>{if(!hasLocal&&!proj())boot2()},10000);
- await connectCloud();clearTimeout(t);if(!proj())boot2();
+ await connectCloud();if(!proj())welcome();
 })();
 }
 </script>

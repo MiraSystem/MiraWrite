@@ -1,5 +1,5 @@
 const CACHE_PREFIX = `mirawrite:${self.registration.scope}:`;
-const CACHE_NAME = `${CACHE_PREFIX}3`;
+const CACHE_NAME = `${CACHE_PREFIX}4`;
 const APP_ROOT = self.registration.scope;
 const APP_PAGE = new URL('index.html', APP_ROOT).href;
 const ASSETS = [
