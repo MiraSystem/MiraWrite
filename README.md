@@ -1,6 +1,6 @@
 # MiraWrite
 
-MiraWrite ist eine Schreib-App für Romane mit Binder, Editor, Korkwand, Gliederung und Word-Export.
+MiraWrite ist eine ausschließlich für iOS und iPadOS konzipierte Schreib-Web-App (PWA) für Romane mit Binder, Editor, Korkwand, Gliederung und Word-Export.
 
 ## Auf dem iPad installieren
 
