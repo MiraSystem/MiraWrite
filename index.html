@@ -288,6 +288,7 @@ try{Object.assign(P,JSON.parse(localStorage.getItem('sw_prefs')||'{}'))}catch(e)
 const savePrefs=()=>{try{localStorage.setItem('sw_prefs',JSON.stringify(P))}catch(e){}};
 const live=it=>it&&!it.deleted;
 const proj=()=>S[P.pid];
+const projectLanguage=(project=proj())=>project?.language==='tr-TR'?'tr-TR':'de-DE';
 const all=(kind)=>Object.values(S).filter(i=>live(i)&&i.pid===P.pid&&(!kind||i.kind===kind));
 const kids=par=>Object.values(S).filter(i=>live(i)&&!i.trashed&&i.pid===P.pid&&i.parent===par&&['folder','scene','note'].includes(i.kind)).sort((a,b)=>a.order-b.order);
 function walkTree(root,cb,depth=0){for(const c of kids(root)){cb(c,depth);walkTree(c.id,cb,depth+1)}}
@@ -362,31 +363,89 @@ function newProject(title){
  mk({kind:'note',parent:'notes',title:'Ideen',html:'<p><br></p>'});
  P.sel=sc.id;P.view='write';savePrefs();boot2();
 }
+function saveBackup(project){
+ commitEditor();
+ const data=Object.values(S).filter(live);
+ const projectIds=new Set(project?[project.id]:data.filter(item=>item.kind==='project').map(item=>item.id));
+ if(!projectIds.size)return;
+ const items=data.filter(item=>projectIds.has(item.id)||projectIds.has(item.pid));
+ const backup=JSON.stringify({app:'mirawrite',v:1,scope:project?'project':'all',exported:Date.now(),items});
+ const name=project?safeName(project.title)+' Sicherung':'MiraWrite Gesamtsicherung';
+ return save(name+' '+ymd()+'.json',backup,backup);
+}
 async function importBackupFile(f){
  if(!f)return false;
  try{
-  const d=JSON.parse(await f.text());
-  if(!d||!Array.isArray(d.items))throw new Error('Keine MiraWrite-Sicherung');
-  const map={};d.items.forEach(i=>map[i.id]=uid());const R=v=>map[v]||v;let np=null;
-  d.items.forEach(i=>{const c={...i,id:R(i.id),pid:R(i.pid),parent:i.parent?R(i.parent):i.parent,scene:i.scene?R(i.scene):i.scene};if(c.html)c.html=sanitize(c.html);if(c.kind==='project'){c.title=(c.title||'Projekt')+' (importiert)';np=c.id}if(c.kind==='stat')c.id='st_'+c.pid+'_'+c.date;touch(c)});
-  if(np){P.pid=np;P.sel=null;savePrefs()}
-  boot2();toast('Projekt geöffnet');return true;
+  const backup=JSON.parse(await f.text());
+  if(!backup||!Array.isArray(backup.items)||(backup.app&&backup.app!=='mirawrite')||(backup.v!=null&&backup.v!==1)){
+   throw new Error('Keine MiraWrite-Sicherung');
+  }
+  const kinds=new Set(['project','folder','scene','note','char','place','snap','stat']);
+  const items=new Map();
+  for(const item of backup.items){
+   if(!item||typeof item.id!=='string'||!item.id||items.has(item.id)||!kinds.has(item.kind)){
+    throw new Error('Ungültiger Eintrag in der Sicherung');
+   }
+   items.set(item.id,item);
+  }
+  const active=[...items.values()].filter(live);
+  const projects=active.filter(item=>item.kind==='project');
+  if(!projects.length)throw new Error('Die Sicherung enthält kein Projekt');
+
+  const projectIds=new Set(projects.map(project=>project.id));
+  const remap=new Map(active.map(item=>[item.id,uid()]));
+  const restored=active.map(item=>{
+   if(item.kind==='project'){
+    return {...item,id:remap.get(item.id),title:(item.title||'Projekt')+' (importiert)',language:projectLanguage(item)};
+   }
+   if(!projectIds.has(item.pid))throw new Error('Ein Eintrag gehört zu keinem Projekt');
+   const pid=remap.get(item.pid);
+   const copy={...item,id:remap.get(item.id),pid};
+   if(item.parent)copy.parent=remap.get(item.parent)||item.parent;
+   if(item.scene)copy.scene=remap.get(item.scene)||item.scene;
+   if(item.html)copy.html=sanitize(item.html);
+   if(item.label&&!LABELS.includes(item.label))copy.label='';
+   if(item.kind==='stat'){
+    if(typeof item.date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(item.date))throw new Error('Ungültiges Datum in der Sicherung');
+    copy.id='st_'+pid+'_'+item.date;
+   }
+   return copy;
+  });
+  if(new Set(restored.map(item=>item.id)).size!==restored.length)throw new Error('Doppelte Einträge in der Sicherung');
+
+  commitEditor();
+  restored.forEach(touch);
+  const single=projects.length===1&&backup.scope!=='all';
+  if(single){P.pid=remap.get(projects[0].id);P.sel=null;savePrefs()}
+  boot2();
+  toast(single?'Projekt geöffnet':projects.length+' Projekt(e) als Kopie wiederhergestellt');
+  return true;
  }catch(err){toast('Öffnen fehlgeschlagen: '+err.message);return false}
 }
 async function projectMenu(){
  const ps=Object.values(S).filter(i=>live(i)&&i.kind==='project').sort((a,b)=>(b.updated||0)-(a.updated||0));
  const ov=modal('<h3>Projekt öffnen</h3><div class="plist">'+(ps.map(p=>'<div class="row'+(p.id===P.pid?' cur':'')+'" data-p="'+p.id+'"><span class="t">'+esc(p.title)+'</span><span class="n">'+fdate(p.updated||p.created)+'</span></div>').join('')||'<p class="empty">Noch keine gespeicherten Projekte.</p>')+
- '</div><div class="acts">'+(P.pid?'<button class="btn line" data-set>Projekt-Einstellungen</button>':'')+'<label class="btn line">Aus Datei (.json)<input type="file" id="poFile" class="vh" accept=".json,application/json"></label><button class="btn pri" data-new>Neues Projekt</button></div>');
+ '</div><div class="acts">'+(P.pid?'<button class="btn line" data-set>Projekt-Einstellungen</button>':'')+
+ (ps.length?'<button class="btn line" data-backup-all>Alle Projekte sichern (.json)</button>':'')+
+ '<label class="btn line">Aus Datei (.json)<input type="file" id="poFile" class="vh" accept=".json,application/json"></label><button class="btn pri" data-new>Neues Projekt</button></div>');
  ov.querySelectorAll('[data-p]').forEach(r=>r.onclick=()=>{commitEditor();P.pid=r.dataset.p;P.sel=null;savePrefs();ov.remove();boot2()});
- ov.querySelector('#poFile').onchange=async e=>{if(await importBackupFile(e.target.files[0]))ov.remove()};
+ const backupAll=ov.querySelector('[data-backup-all]');
+ if(backupAll)backupAll.onclick=()=>saveBackup();
+ ov.querySelector('#poFile').onchange=async e=>{
+  if(await importBackupFile(e.target.files[0]))ov.remove();
+  else e.target.value='';
+ };
  ov.querySelector('[data-new]').onclick=async()=>{ov.remove();const t=await ask('Titel des neuen Projekts','Mein Roman','Anlegen');if(t)newProject(t)};
  const s=ov.querySelector('[data-set]');if(s)s.onclick=()=>{ov.remove();projectSettings()};
 }
 function projectSettings(){const p=proj();
- const ov=modal('<h3>Projekt-Einstellungen</h3><label class="fld"><span>Titel</span><input class="inp" id="pt"></label><label class="fld"><span>Autor·in (für den Export)</span><input class="inp" id="pa"></label><div class="grid2"><label class="fld"><span>Ziel Wörter gesamt</span><input class="inp" id="pg" type="number" inputmode="numeric"></label><label class="fld"><span>Tagesziel</span><input class="inp" id="pd" type="number" inputmode="numeric"></label></div><label class="fld"><span>Deadline</span><input class="inp" id="pdl" type="date"></label><div class="acts"><button class="btn danger" data-del>Projekt löschen</button><span class="sp"></span><button class="btn line" data-x>Abbrechen</button><button class="btn pri" data-o>Speichern</button></div>');
+ const ov=modal('<h3>Projekt-Einstellungen</h3><label class="fld"><span>Titel</span><input class="inp" id="pt"></label><label class="fld"><span>Autor·in (für den Export)</span><input class="inp" id="pa"></label>'+
+ '<label class="fld"><span>Schreibsprache</span><select class="inp" id="pLang"><option value="de-DE">Deutsch</option><option value="tr-TR" lang="tr">Türkçe</option></select></label>'+
+ '<div class="grid2"><label class="fld"><span>Ziel Wörter gesamt</span><input class="inp" id="pg" type="number" inputmode="numeric"></label><label class="fld"><span>Tagesziel</span><input class="inp" id="pd" type="number" inputmode="numeric"></label></div><label class="fld"><span>Deadline</span><input class="inp" id="pdl" type="date"></label><div class="acts"><button class="btn danger" data-del>Projekt löschen</button><span class="sp"></span><button class="btn line" data-x>Abbrechen</button><button class="btn pri" data-o>Speichern</button></div>');
+ ov.querySelector('#pLang').value=projectLanguage(p);
  ov.querySelector('#pt').value=p.title;ov.querySelector('#pa').value=p.author||'';ov.querySelector('#pg').value=p.goal||'';ov.querySelector('#pd').value=p.daily||'';ov.querySelector('#pdl').value=p.deadline||'';
  ov.querySelector('[data-x]').onclick=()=>ov.remove();
- ov.querySelector('[data-o]').onclick=()=>{p.title=ov.querySelector('#pt').value.trim()||p.title;p.author=ov.querySelector('#pa').value.trim();p.goal=+ov.querySelector('#pg').value||0;p.daily=+ov.querySelector('#pd').value||0;p.deadline=ov.querySelector('#pdl').value;touch(p);ov.remove();render()};
+ ov.querySelector('[data-o]').onclick=()=>{p.title=ov.querySelector('#pt').value.trim()||p.title;p.author=ov.querySelector('#pa').value.trim();p.language=ov.querySelector('#pLang').value;p.goal=+ov.querySelector('#pg').value||0;p.daily=+ov.querySelector('#pd').value||0;p.deadline=ov.querySelector('#pdl').value;touch(p);ov.remove();render()};
  ov.querySelector('[data-del]').onclick=async()=>{ov.remove();if(await confirmD('Projekt „'+p.title+'“ löschen?','Alle Szenen, Notizen, Figuren und Snapshots dieses Projekts werden auf allen Geräten gelöscht. Mach vorher eine Sicherung (Export → JSON), wenn du unsicher bist.','Endgültig löschen')){
   for(const i of Object.values(S))if(i.pid===P.pid||i.id===P.pid)tomb(i);P.pid=null;P.sel=null;savePrefs();boot2()}};
 }
@@ -450,7 +509,7 @@ function renderWrite(){
  '<button class="btn" data-b="h2" title="Überschrift">Ü1</button><button class="btn" data-b="h3" title="Zwischenüberschrift">Ü2</button><button class="btn" data-b="p" title="Absatz">¶</button><button class="btn" data-b="blockquote" title="Zitat">❝</button><button class="btn" data-c="insertUnorderedList" title="Liste">•</button><button class="btn" data-sep title="Szenentrenner">✻</button><span class="sep"></span>'+
  '<button class="btn" data-c="undo" title="Rückgängig">↶</button><button class="btn" data-c="redo" title="Wiederholen">↷</button><span class="sep"></span>'+
  '<button class="btn" data-fs="-1" title="Schrift kleiner">A−</button><button class="btn" data-fs="1" title="Schrift größer">A+</button><button class="btn'+(P.indent?' on':'')+'" data-ind title="Erstzeileneinzug">⇥</button><button class="btn'+(P.tw?' on':'')+'" data-tw title="Schreibmaschinenmodus">Typewriter</button><button class="btn" data-focus title="Fokusmodus">Fokus</button></div>'+
- '<div class="scroll" id="scr"><article class="page"><h1 class="st" id="st" contenteditable="true" spellcheck="true"></h1><div id="ed" contenteditable="true" spellcheck="true" lang="de"></div></article></div>';
+ '<div class="scroll" id="scr"><article class="page" lang="'+projectLanguage()+'"><h1 class="st" id="st" contenteditable="true" spellcheck="true"></h1><div id="ed" contenteditable="true" spellcheck="true" lang="'+projectLanguage()+'"></div></article></div>';
  const ed=$('#ed');ed.innerHTML=sanitize(it.html)||'<p><br></p>';if(sanitize(it.html)!==it.html){it.html=ed.innerHTML}
  ed.classList.toggle('indent',P.indent);$('#st').textContent=it.title||'';
  document.documentElement.style.setProperty('--fs',P.fs+'px');
@@ -504,11 +563,13 @@ const sumWords=id=>{let n=S[id]?.words||0;walkTree(id,c=>{if(c.kind==='scene'||c
 let cxSel=null;
 const CF=[['role','Rolle / Funktion','inp'],['look','Aussehen / Eindruck','inp'],['goal','Ziel / Bedeutung','area'],['conflict','Konflikt / Geheimnis','area'],['desc','Beschreibung & Hintergrund','area'],['notes','Notizen','area']];
 function renderCodex(){
- const ch=all('char').sort((a,b)=>a.title.localeCompare(b.title)),pl=all('place').sort((a,b)=>a.title.localeCompare(b.title));
+ const language=projectLanguage();
+ const byTitle=(a,b)=>a.title.localeCompare(b.title,language);
+ const ch=all('char').sort(byTitle),pl=all('place').sort(byTitle);
  if(!S[cxSel]||!live(S[cxSel])||S[cxSel].pid!==P.pid)cxSel=(ch[0]||pl[0]||{}).id;
  const it=S[cxSel];
  const li=(arr,k)=>arr.map(c=>'<div class="row'+(c.id===cxSel?' cur':'')+'" data-cx="'+c.id+'">'+ICON[k]+'<span class="t">'+esc(c.title)+'</span></div>').join('')||'<p class="empty">Noch keine.</p>';
- let appears='';if(it){const nm=it.title.split(/\s+/)[0].toLowerCase();const hits=msList().filter(([c])=>c.kind==='scene'&&nm.length>1&&htmlText(c.html).toLowerCase().includes(nm));
+ let appears='';if(it){const nm=it.title.split(/\s+/)[0].toLocaleLowerCase(language);const hits=msList().filter(([c])=>c.kind==='scene'&&nm.length>1&&htmlText(c.html).toLocaleLowerCase(language).includes(nm));
   appears='<h4 style="font-size:12px;color:var(--mute)">Kommt vor in ('+hits.length+')</h4>'+(hits.map(([c])=>'<span class="chip" style="margin:0 6px 6px 0;cursor:pointer" data-o="'+c.id+'">'+esc(c.title)+'</span>').join('')||'<p class="hint">Der Name taucht in noch keiner Szene auf.</p>')}
  $('#center').innerHTML='<div class="codex"><div class="lst"><div class="bhd">Figuren<button class="btn" data-nc="char">+ Figur</button></div>'+li(ch,'char')+'<div class="bhd" style="margin-top:14px">Orte<button class="btn" data-nc="place">+ Ort</button></div>'+li(pl,'place')+'</div><div class="frm">'+
  (it?'<label class="fld"><span>Name</span><input class="inp" id="cxN" style="font:600 22px var(--serif)"></label><div class="grid2">'+CF.slice(0,2).map(f=>'<label class="fld"><span>'+f[1]+'</span><input class="inp" data-f="'+f[0]+'"></label>').join('')+'</div>'+CF.slice(2).map(f=>'<label class="fld"><span>'+f[1]+'</span><textarea class="inp" rows="3" data-f="'+f[0]+'"></textarea></label>').join('')+appears+'<div class="acts"><button class="btn danger" data-dx>„'+esc(it.title)+'“ löschen</button></div>':'<div class="welcome"><h2>Figuren &amp; Orte</h2><p class="hint">Leg Profile für deine Figuren und Schauplätze an. Du siehst dann automatisch, in welchen Szenen sie vorkommen.</p></div>')+'</div></div>';
@@ -576,11 +637,14 @@ function snapDlg(s){commitEditor();const it=S[s.scene];const pa=htmlText(s.html)
 function searchDlg(){commitEditor();
  const ov=modal('<h3>Im Projekt suchen</h3><input class="inp" id="q" type="search" placeholder="Wort oder Satzteil"><div id="qr" style="margin-top:10px"></div>',true);
  const q=ov.querySelector('#q');setTimeout(()=>q.focus(),50);
- q.oninput=debounce(()=>{const v=q.value.trim().toLowerCase();const r=ov.querySelector('#qr');if(v.length<2){r.innerHTML='';return}
+ const language=projectLanguage();
+ q.lang=language;
+ q.oninput=debounce(()=>{const v=q.value.trim().toLocaleLowerCase(language);const r=ov.querySelector('#qr');if(v.length<2){r.innerHTML='';return}
   const res=[];for(const it of all()){if(it.trashed||!['scene','note','folder','char','place'].includes(it.kind))continue;
    const txt=[it.title,it.synopsis,it.notes,it.kind==='char'||it.kind==='place'?Object.values(it.fields||{}).join(' '):htmlText(it.html)].join(' \n ');
-   const ix=txt.toLowerCase().indexOf(v);if(ix<0)continue;const cnt=txt.toLowerCase().split(v).length-1;
-   const sn=txt.slice(Math.max(0,ix-60),ix+v.length+80);const k=sn.toLowerCase().indexOf(v);
+   const folded=txt.toLocaleLowerCase(language);
+   const ix=folded.indexOf(v);if(ix<0)continue;const cnt=folded.split(v).length-1;
+   const sn=txt.slice(Math.max(0,ix-60),ix+v.length+80);const k=sn.toLocaleLowerCase(language).indexOf(v);
    res.push('<div class="res" data-g="'+it.id+'">'+ICON[it.kind]+' <b>'+esc(it.title||'Ohne Titel')+'</b> <span class="hint">· '+cnt+'×</span><small>…'+esc(sn.slice(0,k))+'<mark>'+esc(sn.slice(k,k+v.length))+'</mark>'+esc(sn.slice(k+v.length))+'…</small></div>')}
   r.innerHTML=res.join('')||'<p class="hint">Nichts gefunden.</p>';
   r.querySelectorAll('[data-g]').forEach(x=>x.onclick=()=>{ov.remove();const it=S[x.dataset.g];if(it.kind==='char'||it.kind==='place'){cxSel=it.id;P.view='codex';render()}else{P.view=it.kind==='folder'?'cork':'write';select(it.id)}})},250);
@@ -590,7 +654,7 @@ function searchDlg(){commitEditor();
 function blocks(html){const d=document.createElement('div');d.innerHTML=sanitize(html);const out=[];
  const runs=(n,f={},acc=[])=>{for(const c of n.childNodes){if(c.nodeType===3){if(c.nodeValue)acc.push({t:c.nodeValue,...f})}else if(c.tagName==='BR')acc.push({t:'\n',...f});else runs(c,{...f,b:f.b||/^(B|STRONG)$/.test(c.tagName),i:f.i||/^(I|EM)$/.test(c.tagName),u:f.u||c.tagName==='U'},acc)}return acc};
  for(const n of d.childNodes){if(n.nodeType===3){if(n.nodeValue.trim())out.push({k:'p',r:[{t:n.nodeValue}]});continue}
-  const T=n.tagName;if(T==='UL'||T==='OL')[...n.children].forEach(li=>out.push({k:'li',r:runs(li)}));
+  const T=n.tagName;if(T==='UL'||T==='OL')[...n.children].forEach((li,index)=>out.push({k:'li',r:runs(li),list:T,listStart:index===0}));
   else if(T==='P'&&n.classList.contains('sep'))out.push({k:'sep'});
   else{const r=runs(n);if(!r.map(x=>x.t).join('').trim())continue;out.push({k:T==='H2'?'h3':T==='H3'?'h4':T==='BLOCKQUOTE'?'q':'p',r})}}
  return out}
@@ -608,10 +672,10 @@ function toMd(bl){return bl.map(b=>{const md=b.r?b.r.map(x=>{let t=x.t.replace(/
  return {title:'# '+md,sub:'*'+md+'*',h1:'## '+md,h2:'### '+md,h3:'#### '+md,h4:'##### '+md,q:'> '+md,li:'- '+md,sep:'* * *',p:md}[b.k]}).join('\n\n')+'\n'}
 function toTxt(bl){return bl.map(b=>b.k==='sep'?'* * *':b.k==='li'?'• '+plain(b.r):plain(b.r)).join('\n\n')+'\n'}
 function toHtml(bl){const p=proj();const tag={title:'h1',sub:'p class="sub"',h1:'h2',h2:'h3',h3:'h4',h4:'h5',q:'blockquote',li:'p class="li"',sep:'p class="sep"',p:'p'};
- return '<!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(p.title)+'</title><style>body{font:12pt/1.6 Georgia,serif;max-width:38em;margin:3em auto;padding:0 1em;color:#111}h1{text-align:center;font-size:2em;margin-top:30vh}.sub{text-align:center;font-style:italic;page-break-after:always}h2{page-break-before:always;text-align:center;margin:3em 0 1.5em}p{margin:0}p+p{text-indent:1.5em}.sep{text-align:center;margin:1em 0;text-indent:0}blockquote{margin:1em 2em;font-style:italic}</style></head><body>'+
+ return '<!DOCTYPE html><html lang="'+projectLanguage(p)+'"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(p.title)+'</title><style>body{font:12pt/1.6 Georgia,serif;max-width:38em;margin:3em auto;padding:0 1em;color:#111}h1{text-align:center;font-size:2em;margin-top:30vh}.sub{text-align:center;font-style:italic;page-break-after:always}h2{page-break-before:always;text-align:center;margin:3em 0 1.5em}p{margin:0}p+p{text-indent:1.5em}.sep{text-align:center;margin:1em 0;text-indent:0}blockquote{margin:1em 2em;font-style:italic}</style></head><body>'+
  bl.map(b=>{const tg=tag[b.k];const inner=b.k==='sep'?'* * *':b.r.map(x=>{let t=esc(x.t).replace(/\n/g,'<br>');if(x.b)t='<b>'+t+'</b>';if(x.i)t='<i>'+t+'</i>';if(x.u)t='<u>'+t+'</u>';return t}).join('');return '<'+tg+'>'+inner+'</'+tg.split(' ')[0]+'>'}).join('\n')+'</body></html>'}
 function loadZip(){return window.JSZip?Promise.resolve(window.JSZip):new Promise((res,rej)=>{const s=document.createElement('script');s.src='./jszip.min.js';s.onload=()=>res(window.JSZip);s.onerror=()=>rej(new Error('JSZip konnte nicht geladen werden'));document.head.appendChild(s)})}
-async function toDocx(bl){const Z=await loadZip();const x=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function toDocx(bl,language){const Z=await loadZip();const x=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
  const sty={title:'Title',sub:'Subtitle',h1:'Heading1',h2:'Heading2',h3:'Heading3',h4:'Heading3',q:'Quote',li:'ListPara',sep:'Sep',p:'Normal'};let first=true;
  const body=bl.map((b,ix)=>{let st=sty[b.k];if(b.k==='p'&&first)st='FirstPara';first=b.k!=='p';
   const pb=b.k==='h1'&&ix>0?'<w:pageBreakBefore/>':'';
@@ -619,7 +683,7 @@ async function toDocx(bl){const Z=await loadZip();const x=s=>String(s).replace(/
   return '<w:p><w:pPr><w:pStyle w:val="'+st+'"/>'+pb+'</w:pPr>'+rs+'</w:p>'}).join('');
  const W='xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
  const ps=(id,name,ppr,rpr,based='Normal')=>'<w:style w:type="paragraph" w:styleId="'+id+'"><w:name w:val="'+name+'"/><w:basedOn w:val="'+based+'"/><w:next w:val="Normal"/><w:qFormat/><w:pPr>'+ppr+'</w:pPr><w:rPr>'+rpr+'</w:rPr></w:style>';
- const styles='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles '+W+'><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="24"/><w:lang w:val="de-DE"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="360" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>'+
+ const styles='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles '+W+'><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/><w:sz w:val="24"/><w:lang w:val="'+language+'"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="360" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>'+
  '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/><w:pPr><w:ind w:firstLine="284"/><w:jc w:val="both"/></w:pPr></w:style>'+
  ps('FirstPara','First Paragraph','<w:ind w:firstLine="0"/>','')+ps('Title','Title','<w:jc w:val="center"/><w:spacing w:before="4000" w:after="240"/><w:ind w:firstLine="0"/>','<w:b/><w:sz w:val="56"/>')+ps('Subtitle','Subtitle','<w:jc w:val="center"/><w:ind w:firstLine="0"/>','<w:i/><w:sz w:val="28"/>')+
  ps('Heading1','heading 1','<w:keepNext/><w:jc w:val="center"/><w:spacing w:before="1200" w:after="480"/><w:ind w:firstLine="0"/><w:outlineLvl w:val="0"/>','<w:b/><w:sz w:val="36"/>')+ps('Heading2','heading 2','<w:keepNext/><w:spacing w:before="480" w:after="240"/><w:ind w:firstLine="0"/><w:outlineLvl w:val="1"/>','<w:b/><w:sz w:val="30"/>')+ps('Heading3','heading 3','<w:keepNext/><w:spacing w:before="360" w:after="120"/><w:ind w:firstLine="0"/><w:outlineLvl w:val="2"/>','<w:b/><w:sz w:val="26"/>')+
@@ -631,11 +695,85 @@ async function toDocx(bl){const Z=await loadZip();const x=s=>String(s).replace(/
  z.file('word/styles.xml',styles);
  z.file('word/document.xml','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document '+W+'><w:body>'+body+'<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1134" w:left="1417" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>');
  return z.generateAsync({type:'blob'})}
+const ODT_MIME='application/vnd.oasis.opendocument.text';
+async function toOdt(blocks,language){
+ const Zip=await loadZip();
+ const zip=new Zip();
+ const xml='<?xml version="1.0" encoding="UTF-8"?>';
+ const ns=' xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"'+
+  ' xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0"'+
+  ' xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"'+
+  ' xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" office:version="1.3"';
+ const [lang,country]=language.split('-');
+ const paragraph=(name,layout,format='')=>'<style:style style:name="'+name+'" style:family="paragraph">'+
+  '<style:paragraph-properties '+layout+'/>'+(format?'<style:text-properties '+format+'/>':'')+'</style:style>';
+ const emphasis=[
+  'fo:font-weight="bold"',
+  'fo:font-style="italic"',
+  'style:text-underline-style="solid" style:text-underline-width="auto" style:text-underline-color="font-color"'
+ ];
+ let characterStyles='';
+ for(let mask=1;mask<8;mask++){
+  const attributes=emphasis.filter((_,index)=>mask&(1<<index)).join(' ');
+  characterStyles+='<style:style style:name="Emphasis'+mask+'" style:family="text"><style:text-properties '+attributes+'/></style:style>';
+ }
+ const headingStyles=[18,15,13,12].map((size,index)=>
+  paragraph('Heading'+(index+1),'fo:keep-with-next="always" fo:margin-top="0.5cm" fo:margin-bottom="0.2cm"','fo:font-weight="bold" fo:font-size="'+size+'pt"')
+ ).join('');
+ const styleXML=xml+'<office:document-styles'+ns+'><office:styles>'+
+  '<style:default-style style:family="paragraph"><style:paragraph-properties fo:line-height="150%"/>'+
+  '<style:text-properties fo:language="'+lang+'" fo:country="'+country+'" fo:font-size="12pt"/></style:default-style>'+
+  paragraph('Title','fo:text-align="center" fo:margin-top="3cm" fo:margin-bottom="0.6cm"','fo:font-size="28pt" fo:font-weight="bold"')+
+  paragraph('Subtitle','fo:text-align="center" fo:margin-bottom="0.5cm"','fo:font-style="italic"')+
+  paragraph('Quote','fo:margin-left="1cm" fo:margin-right="1cm"','fo:font-style="italic"')+
+  paragraph('SceneBreak','fo:text-align="center" fo:margin-top="0.3cm" fo:margin-bottom="0.3cm"')+
+  headingStyles+characterStyles+
+  '<text:list-style style:name="Bullets"><text:list-level-style-bullet text:level="1" text:bullet-char="•"/></text:list-style>'+
+  '<text:list-style style:name="Numbers"><text:list-level-style-number text:level="1" style:num-format="1" style:num-suffix="."/></text:list-style>'+
+  '</office:styles></office:document-styles>';
+ const encode=text=>esc(String(text??'').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g,''))
+  .replace(/\r\n?|\n/g,'<text:line-break/>').replace(/\t/g,'<text:tab/>')
+  .replace(/ +/g,spaces=>'<text:s text:c="'+spaces.length+'"/>');
+ const inline=runs=>runs.map(run=>{
+  const style=(run.b?1:0)|(run.i?2:0)|(run.u?4:0);
+  const value=encode(run.t);
+  return style?'<text:span text:style-name="Emphasis'+style+'">'+value+'</text:span>':value;
+ }).join('');
+ const named={title:'Title',sub:'Subtitle',q:'Quote',sep:'SceneBreak'};
+ let text='';
+ let listOpen=false;
+ for(const block of blocks){
+  if(listOpen&&(block.k!=='li'||block.listStart)){text+='</text:list>';listOpen=false}
+  const value=block.k==='sep'?'* * *':inline(block.r);
+  if(block.k==='li'){
+   if(!listOpen){
+    text+='<text:list text:style-name="'+(block.list==='OL'?'Numbers':'Bullets')+'">';
+    listOpen=true;
+   }
+   text+='<text:list-item><text:p>'+value+'</text:p></text:list-item>';
+  }else if(/^h[1-4]$/.test(block.k)){
+   const level=block.k[1];
+   text+='<text:h text:style-name="Heading'+level+'" text:outline-level="'+level+'">'+value+'</text:h>';
+  }else{
+   const style=named[block.k]?' text:style-name="'+named[block.k]+'"':'';
+   text+='<text:p'+style+'>'+value+'</text:p>';
+  }
+ }
+ if(listOpen)text+='</text:list>';
+ zip.file('mimetype',ODT_MIME,{compression:'STORE'});
+ zip.file('content.xml',xml+'<office:document-content'+ns+'><office:body><office:text>'+text+'</office:text></office:body></office:document-content>');
+ zip.file('styles.xml',styleXML);
+ const part=(path,type)=>'<manifest:file-entry manifest:full-path="'+path+'" manifest:media-type="'+type+'"/>';
+ zip.file('META-INF/manifest.xml',xml+'<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0" manifest:version="1.3">'+
+  '<manifest:file-entry manifest:full-path="/" manifest:version="1.3" manifest:media-type="'+ODT_MIME+'"/>'+
+  part('content.xml','text/xml')+part('styles.xml','text/xml')+'</manifest:manifest>',{createFolders:false});
+ return zip.generateAsync({type:'blob',mimeType:ODT_MIME,compression:'DEFLATE'});
+}
 const safeName=s=>String(s).replace(/[^\p{L}\p{N} ._-]/gu,'').trim()||'Manuskript';
 async function save(filename,data,fallbackText){
  if(NATIVE){if(data instanceof Blob){const b64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=()=>rej(r.error);r.readAsDataURL(data)});nat({op:'export',filename,b64})}else nat({op:'export',filename,text:String(data)});return}
  if(!window.claude){
-  const type={docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',md:'text/markdown;charset=utf-8',txt:'text/plain;charset=utf-8',html:'text/html;charset=utf-8',json:'application/json'}[filename.split('.').pop()];
+  const type={docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',odt:ODT_MIME,md:'text/markdown;charset=utf-8',txt:'text/plain;charset=utf-8',html:'text/html;charset=utf-8',json:'application/json'}[filename.split('.').pop()];
   const url=URL.createObjectURL(new Blob([data],{type}));
   const link=document.createElement('a');
   link.href=url;
@@ -654,14 +792,33 @@ async function save(filename,data,fallbackText){
 function exportDlg(){commitEditor();const p=proj();const sel=S[P.sel];const folder=sel&&sel.kind==='folder'&&rootOf(sel)==='ms'?sel:null;
  const ov=modal('<h3>Export &amp; Sicherung</h3><label class="fld"><span>Was</span><select class="inp" id="xs"><option value="ms">Ganzes Manuskript</option>'+(folder?'<option value="'+folder.id+'">Nur „'+esc(folder.title)+'“</option>':'')+'</select></label>'+
  '<label class="chk"><input type="checkbox" id="xt" checked> Titelseite</label><label class="chk"><input type="checkbox" id="xh" checked> Kapitelüberschriften</label><label class="chk"><input type="checkbox" id="xst"> Szenentitel</label><label class="chk"><input type="checkbox" id="xsep" checked> Szenentrenner (* * *)</label>'+
- '<div class="acts" style="justify-content:flex-start"><button class="btn pri" data-f="docx">Word (.docx)</button><button class="btn line" data-f="md">Markdown</button><button class="btn line" data-f="txt">Text</button><button class="btn line" data-f="html">HTML zum Drucken</button></div>'+
- '<h3 style="margin-top:24px">Sicherung</h3><p class="hint">'+(NATIVE?'Deine Texte liegen in der Dateien-App unter „Auf meinem iPad → MiraWrite“, dazu eine automatische Tagessicherung im Ordner „Sicherungen“ (14 Tage).':(window.claude?'Deine Texte liegen in deinem privaten Claude-Speicher und zusätzlich auf diesem Gerät. Eine JSON-Sicherung ab und zu in die Dateien-App schadet trotzdem nicht.':'Deine Texte liegen lokal auf diesem Gerät im Browser-Speicher. Eine JSON-Sicherung ab und zu in die Dateien-App schadet trotzdem nicht.'))+'</p><div class="acts" style="justify-content:flex-start"><button class="btn line" data-bk>Projekt sichern (.json)</button><label class="btn line">Sicherung einspielen<input type="file" id="xi" class="vh" accept=".json,application/json"></label><label class="btn line">Texte importieren (.txt/.md)<input type="file" id="xtxt" accept=".txt,.md,text/plain,text/markdown" multiple class="vh"></label></div><div class="acts"><button class="btn line" data-x>Schließen</button></div>');
+ '<div class="acts" style="justify-content:flex-start"><button class="btn pri" data-f="docx">Word (.docx)</button><button class="btn line" data-f="odt">OpenDocument (.odt)</button><button class="btn line" data-f="md">Markdown</button><button class="btn line" data-f="txt">Text</button><button class="btn line" data-f="html">HTML zum Drucken</button></div>'+
+ '<h3 style="margin-top:24px">Sicherung</h3><p class="hint">'+(NATIVE?'Deine Texte liegen in der Dateien-App unter „Auf meinem iPad → MiraWrite“, dazu eine automatische Tagessicherung im Ordner „Sicherungen“ (14 Tage).':(window.claude?'Deine Texte liegen in deinem privaten Claude-Speicher und zusätzlich auf diesem Gerät. Eine JSON-Sicherung ab und zu in die Dateien-App schadet trotzdem nicht.':'Deine Texte liegen lokal auf diesem Gerät im Browser-Speicher. Eine JSON-Sicherung ab und zu in die Dateien-App schadet trotzdem nicht.'))+'</p><div class="acts" style="justify-content:flex-start"><button class="btn line" data-bk>Projekt sichern (.json)</button><button class="btn line" data-backup-all>Alle Projekte sichern (.json)</button><label class="btn line">Sicherung einspielen<input type="file" id="xi" class="vh" accept=".json,application/json"></label><label class="btn line">Texte importieren (.txt/.md)<input type="file" id="xtxt" accept=".txt,.md,text/plain,text/markdown" multiple class="vh"></label></div><div class="acts"><button class="btn line" data-x>Schließen</button></div>');
  ov.querySelector('[data-x]').onclick=()=>ov.remove();
- ov.querySelectorAll('[data-f]').forEach(b=>b.onclick=async()=>{const opt={title:ov.querySelector('#xt').checked,heads:ov.querySelector('#xh').checked,sceneTitles:ov.querySelector('#xst').checked,sep:ov.querySelector('#xsep').checked};
-  const bl=compile(ov.querySelector('#xs').value,opt);const f=b.dataset.f,n=safeName(p.title);
-  try{if(f==='docx'){b.textContent='Erzeuge …';await save(n+'.docx',await toDocx(bl));b.textContent='Word (.docx)'}else if(f==='md'){const t=toMd(bl);await save(n+'.md',t,t)}else if(f==='txt'){const t=toTxt(bl);await save(n+'.txt',t,t)}else{const t=toHtml(bl);await save(n+'.html',t,t)}}catch(e){toast('Export fehlgeschlagen: '+e.message)}});
- ov.querySelector('[data-bk]').onclick=()=>{const data={app:'mirawrite',v:1,exported:Date.now(),items:Object.values(S).filter(i=>live(i)&&(i.pid===P.pid||i.id===P.pid))};const t=JSON.stringify(data);save(safeName(p.title)+' Sicherung '+ymd()+'.json',t,t)};
- ov.querySelector('#xi').onchange=async e=>{if(await importBackupFile(e.target.files[0]))ov.remove()};
+ const formats={docx:toDocx,odt:toOdt,md:toMd,txt:toTxt,html:toHtml};
+ ov.querySelectorAll('[data-f]').forEach(button=>button.onclick=async()=>{
+  const opt={title:ov.querySelector('#xt').checked,heads:ov.querySelector('#xh').checked,sceneTitles:ov.querySelector('#xst').checked,sep:ov.querySelector('#xsep').checked};
+  const label=button.textContent;
+  button.disabled=true;
+  button.textContent='Erzeuge …';
+  try{
+   const blocks=compile(ov.querySelector('#xs').value,opt);
+   const format=button.dataset.f;
+   const data=await formats[format](blocks,projectLanguage(p));
+   await save(safeName(p.title)+'.'+format,data,typeof data==='string'?data:undefined);
+  }catch(error){
+   toast('Export fehlgeschlagen: '+error.message);
+  }finally{
+   button.textContent=label;
+   button.disabled=false;
+  }
+ });
+ ov.querySelector('[data-bk]').onclick=()=>saveBackup(p);
+ ov.querySelector('[data-backup-all]').onclick=()=>saveBackup();
+ ov.querySelector('#xi').onchange=async e=>{
+  if(await importBackupFile(e.target.files[0]))ov.remove();
+  else e.target.value='';
+ };
  ov.querySelector('#xtxt').onchange=async e=>{const fs=[...e.target.files];if(!fs.length)return;const fo={id:uid(),pid:P.pid,kind:'folder',parent:'ms',order:(kids('ms').slice(-1)[0]?.order||0)+1,title:'Importiert',html:'',words:0,status:'idee',label:'',synopsis:'',notes:'',inc:true};touch(fo);
   let o=1;for(const f of fs){const t=await f.text();const h=textToHtml(t.replace(/^#+\s*/gm,''));touch({id:uid(),pid:P.pid,kind:'scene',parent:fo.id,order:o++,title:f.name.replace(/\.(txt|md)$/i,''),html:h,words:words(t),status:'entwurf',label:'',synopsis:'',notes:'',inc:true})}
   ov.remove();P.sel=fo.id;P.view='cork';render();toast(fs.length+' Datei(en) importiert')};
